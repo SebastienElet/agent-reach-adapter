@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -7,10 +8,13 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import configuration from "../resources/source.json";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const directories: string[] = [];
+const revisionLength = 40;
+const indentation = 2;
 const entry = join(import.meta.dir, "agent-reach.ts");
 afterEach(async () => {
   await Promise.all(
@@ -23,6 +27,7 @@ afterEach(async () => {
 async function invoke(
   args: readonly string[],
   environment: Readonly<Record<string, string>> = {},
+  executable = entry,
 ): Promise<
   Readonly<{ stdout: string; stderr: string; status: number; home: string }>
 > {
@@ -32,17 +37,20 @@ async function invoke(
   if (environment.HOME === undefined) {
     directories.push(home);
   }
-  const child = Bun.spawn([process.execPath, entry, ...args], {
-    cwd: home,
-    env: {
-      ...process.env,
-      HOME: home,
-      BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
-      ...environment,
+  const child = Bun.spawn(
+    [process.execPath, "--no-install", executable, ...args],
+    {
+      cwd: home,
+      env: {
+        ...process.env,
+        HOME: home,
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+        ...environment,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
     },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  );
   const [stdout, stderr, status] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -59,6 +67,96 @@ test("plans from its own resources without a checkout argument or home mutation"
   expect(await readdir(result.home)).toEqual([]);
 });
 
+async function standaloneEntry(): Promise<string> {
+  const directory = await realpath(
+    await mkdtemp(join(tmpdir(), "adapter-standalone-")),
+  );
+  directories.push(directory);
+  for (const path of ["src", "resources", "package.json"]) {
+    await cp(join(import.meta.dir, "..", path), join(directory, path), {
+      recursive: true,
+    });
+  }
+  return join(directory, "src/agent-reach.ts");
+}
+
+test("runs the distributed CLI without installed dependencies", async () => {
+  const result = await invoke(["plan"], {}, await standaloneEntry());
+  expect(result.stderr).toBe("");
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual(configuration);
+});
+
+test.each(
+  [
+    null,
+    [],
+    "configuration",
+    {},
+    { ...configuration, version: "0.1" },
+    { ...configuration, version: 1 },
+    { ...configuration, revision: "A".repeat(revisionLength) },
+    { ...configuration, revision: "a".repeat(revisionLength - 1) },
+    { ...configuration, revision: "a".repeat(revisionLength + 1) },
+    { ...configuration, revision: null },
+    { ...configuration, python: [] },
+    { ...configuration, python: "python" },
+    { ...configuration, python: [""] },
+    { ...configuration, python: [null] },
+    { ...configuration, node: [] },
+    { ...configuration, node: [1] },
+    { ...configuration, node: [""] },
+    { ...configuration, node: null },
+    { ...configuration, extra: true },
+    { ...configuration, toString: "unexpected" },
+  ].map((input: unknown) => ({ input })),
+)(
+  "refuses invalid packaged configuration %j without effects",
+  async ({ input }: Readonly<{ input: unknown }>) => {
+    const executable = await standaloneEntry();
+    await writeFile(
+      join(executable, "../../resources/source.json"),
+      JSON.stringify(input),
+    );
+    const result = await invoke(["plan"], {}, executable);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toStartWith("Agent-Reach: [\n");
+    expect(await readdir(result.home)).toEqual([]);
+  },
+);
+
+test("preserves validation diagnostics for an empty prepare argument", async () => {
+  const result = await invoke(["prepare", ""]);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(
+    `Agent-Reach: ${JSON.stringify(
+      [
+        {
+          origin: "string",
+          code: "too_small",
+          minimum: 1,
+          inclusive: true,
+          path: [1],
+          message: "Too small: expected string to have >=1 characters",
+        },
+      ],
+      null,
+      indentation,
+    )}\n`,
+  );
+  expect(await readdir(result.home)).toEqual([]);
+});
+
+test("refuses an empty doctor home before probing tools", async () => {
+  const result = await invoke(["doctor"], { HOME: "", PATH: "" });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "Too small: expected string to have >=1 characters",
+  );
+  expect(result.stderr).not.toContain("Missing prerequisite");
+});
+
 test("reports unavailable prerequisites without reading sessions or installing tools", async () => {
   const result = await invoke(["doctor"], { PATH: "" });
   expect(result.status).toBe(1);
@@ -71,8 +169,11 @@ test.each(
     [],
     ["unknown"],
     ["prepare"],
+    ["prepare", ""],
+    ["prepare", "home", "extra"],
     ["prepare", "/absent/adapter-home"],
     ["plan", "extra"],
+    ["doctor", "extra"],
   ].map((args: readonly string[]) => ({ args })),
 )(
   "rejects invalid invocation %j",

@@ -1,6 +1,6 @@
 {
   "name": "@sebastienelet/agent-reach-adapter",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Pinned Agent-Reach resources and marketplace adaptation for Claude and Codex.",
   "type": "module",
   "license": "BSD-2-Clause",
@@ -40,9 +40,6 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings src",
     "format:check": "oxfmt --check src"
-  },
-  "dependencies": {
-    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/bun": "1.4.2",

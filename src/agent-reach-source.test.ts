@@ -68,7 +68,7 @@ async function fixture(): Promise<
 
 test("fetches exactly the pinned Git source and preserves an offline replay", async () => {
   const options = await fixture();
-  const path = await fetchAgentReachSource(options);
+  const path = await fetchAgentReachSource({ ...options, extra: "ignored" });
   expect(path).toStartWith(options.home);
   expect(await readFile(join(path, "recipe.md"), "utf8")).toBe("original");
   await rm(options.repository, { recursive: true });
@@ -121,11 +121,53 @@ test("refuses ignored extra resources and redirected Git worktrees", async () =>
 });
 
 test.each([
-  "",
-  "malformed\0",
-  "100644 blob invalid\tfile\0",
-  "100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t../file\0",
-])("rejects an incomplete or malformed Git tree", async (tree) => {
-  const options = await fixture();
-  await rejects(verifyGitSourceBytes(options.repository, tree));
-});
+  { tree: "", diagnostic: /divergent source file inventory/u },
+  { tree: "malformed\0", diagnostic: /Invalid Git tree entry/u },
+  { tree: "100644 blob invalid\tfile\0", diagnostic: /invalid_format/u },
+  {
+    tree: "100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa extra\tfile\0",
+    diagnostic: /too_big/u,
+  },
+  { tree: "100644 blob\tfile\0", diagnostic: /too_small/u },
+  {
+    tree: "120000 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tfile\0",
+    diagnostic: /invalid_value/u,
+  },
+  {
+    tree: "100755 commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tfile\0",
+    diagnostic: /invalid_value/u,
+  },
+  {
+    tree: "100755 blob AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\tfile\0",
+    diagnostic: /invalid_format/u,
+  },
+  {
+    tree: "100755 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tfile\0",
+    diagnostic: /invalid_format/u,
+  },
+  {
+    tree: "100755 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tfile\0",
+    diagnostic: /invalid_format/u,
+  },
+  {
+    tree: "100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t\0",
+    diagnostic: /too_small/u,
+  },
+  {
+    tree: "100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t/file\0",
+    diagnostic: /Invalid Git tree path/u,
+  },
+  {
+    tree: "100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t../file\0",
+    diagnostic: /Invalid Git tree path/u,
+  },
+])(
+  "rejects an incomplete or malformed Git tree: $tree",
+  async ({
+    tree,
+    diagnostic,
+  }: Readonly<{ tree: string; diagnostic: Readonly<RegExp> }>) => {
+    const options = await fixture();
+    await rejects(verifyGitSourceBytes(options.repository, tree), diagnostic);
+  },
+);

@@ -11,13 +11,22 @@ import {
   writeFile,
 } from "node:fs/promises";
 import type { Stats } from "node:fs";
-import { z } from "zod";
+
+function hasErrorCode(error: unknown, code: string): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    !Array.isArray(error) &&
+    "code" in error &&
+    error.code === code
+  );
+}
 
 async function metadata(path: string): Promise<Stats | null> {
   try {
     return await lstat(path);
   } catch (error) {
-    if (z.object({ code: z.literal("ENOENT") }).safeParse(error).success) {
+    if (hasErrorCode(error, "ENOENT")) {
       return null;
     }
     throw error;
@@ -50,7 +59,7 @@ async function ensureDirectories(
   for (const part of relative(home, destination).split(sep)) {
     current = join(current, part);
     await mkdir(current, { mode: directoryMode }).catch((error: unknown) => {
-      if (!z.object({ code: z.literal("EEXIST") }).safeParse(error).success) {
+      if (!hasErrorCode(error, "EEXIST")) {
         throw error;
       }
     });

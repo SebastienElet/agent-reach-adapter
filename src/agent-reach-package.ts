@@ -6,19 +6,23 @@ import {
   publishMarketplace,
   regularText,
 } from "./agent-reach-files.ts";
+import {
+  objectInput,
+  parseText,
+  revisionPattern,
+  validate,
+  versionPattern,
+} from "./agent-reach-validation.ts";
 import { readdir, realpath } from "node:fs/promises";
+import type { Issue } from "./agent-reach-validation.ts";
 import packageMetadata from "../package.json";
-import { z } from "zod";
 
-const optionsSchema = z
-  .object({
-    source: z.string().min(1),
-    home: z.string().min(1),
-    version: z.string().regex(/^\d+\.\d+\.\d+$/u),
-    revision: z.string().regex(/^[a-f0-9]{40}$/u),
-  })
-  .readonly();
-type PluginOptions = z.infer<typeof optionsSchema>;
+type PluginOptions = Readonly<{
+  source: string;
+  home: string;
+  version: string;
+  revision: string;
+}>;
 const marketplaceName = "agent-reach-adapter";
 const adapterDirectory = `.local/share/agent-reach/adapter/${packageMetadata.version}`;
 const pluginDirectory = "plugins/agent-reach";
@@ -196,8 +200,28 @@ function addMetadata(
   ]);
 }
 
-async function prepareAgentReachPlugin(input: PluginOptions): Promise<string> {
-  const options = optionsSchema.parse(input);
+function parsePluginOptions(input: unknown): PluginOptions {
+  const record = objectInput(input);
+  const issues: Issue[] = [];
+  const report = issues.push.bind(issues);
+  const options = Object.freeze({
+    source: parseText(record.source, report, { path: ["source"] }),
+    home: parseText(record.home, report, { path: ["home"] }),
+    version: parseText(record.version, report, {
+      path: ["version"],
+      pattern: versionPattern,
+    }),
+    revision: parseText(record.revision, report, {
+      path: ["revision"],
+      pattern: revisionPattern,
+    }),
+  });
+  validate(issues);
+  return options;
+}
+
+async function prepareAgentReachPlugin(input: unknown): Promise<string> {
+  const options = parsePluginOptions(input);
   const files = [...(await bundle(options))];
   const home = await realpath(options.home);
   const directory = join(home, adapterDirectory);

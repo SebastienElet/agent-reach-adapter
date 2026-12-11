@@ -1,15 +1,14 @@
 import { dirname, join } from "node:path";
 import { ensureDirectories, metadata } from "./agent-reach-files.ts";
 import { lstat, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import {
+  objectInput,
+  parseText,
+  revisionPattern,
+  validate,
+} from "./agent-reach-validation.ts";
+import type { Issue } from "./agent-reach-validation.ts";
 import { verifyGitSourceBytes } from "./agent-reach-integrity.ts";
-import { z } from "zod";
-
-const sourceSchema = z.object({
-  home: z.string().min(1),
-  repository: z.string().min(1),
-  revision: z.string().regex(/^[a-f0-9]{40}$/u),
-});
-type SourceOptions = z.infer<typeof sourceSchema>;
 
 const commandTimeout = 180_000;
 
@@ -74,8 +73,26 @@ async function verifySource(
   await verifyGitSourceBytes(target, tree);
 }
 
-async function fetchAgentReachSource(input: SourceOptions): Promise<string> {
-  const options = sourceSchema.parse(input);
+function parseSourceOptions(
+  input: unknown,
+): Readonly<{ home: string; repository: string; revision: string }> {
+  const record = objectInput(input);
+  const issues: Issue[] = [];
+  const report = issues.push.bind(issues);
+  const options = {
+    home: parseText(record.home, report, { path: ["home"] }),
+    repository: parseText(record.repository, report, { path: ["repository"] }),
+    revision: parseText(record.revision, report, {
+      path: ["revision"],
+      pattern: revisionPattern,
+    }),
+  };
+  validate(issues);
+  return options;
+}
+
+async function fetchAgentReachSource(input: unknown): Promise<string> {
+  const options = parseSourceOptions(input);
   const home = await realpath(options.home);
   const directory = join(home, ".local/share/agent-reach/upstream");
   await ensureDirectories(home, directory);

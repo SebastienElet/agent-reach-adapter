@@ -1,13 +1,14 @@
 # @sebastienelet/agent-reach-adapter
 
-Local release candidate for 0.0.1, not published or qualified from npm yet.
+Release candidate for 0.0.2 with no runtime npm dependencies. This version
+has not been published or qualified from npm yet.
 Complete integration targets macOS ARM64 only. Bun 1.4.3 runs the TypeScript
 entry point directly; no build, Moon, Volta or dotfiles checkout is required.
 
 After publication, acquire the exact version in a durable, dedicated directory:
 
 ```sh
-bun install --exact --ignore-scripts @sebastienelet/agent-reach-adapter@0.0.1
+bun install --exact --ignore-scripts @sebastienelet/agent-reach-adapter@0.0.2
 bun run agent-reach-adapter plan
 bun run agent-reach-adapter prepare "$HOME"
 bun run agent-reach-adapter doctor
@@ -16,7 +17,7 @@ bun run agent-reach-adapter doctor
 Acquisition runs no lifecycle installer. `plan` reports the pinned upstream
 revision and Python/Node prerequisites. `prepare HOME` requires Git and fetches
 that exact revision, verifies its files, then assembles the marketplace under
-`HOME/.local/share/agent-reach/adapter/0.0.1/marketplace`. It preserves an
+`HOME/.local/share/agent-reach/adapter/0.0.2/marketplace`. It preserves an
 identical replay and refuses divergent files, directories or symlinks. It does
 not replace the historical marketplace or activate a host. Partial acquisition
 can leave a verified upstream cache, but not a partial marketplace.
@@ -51,9 +52,9 @@ Refuse an unknown homonym, preserve unrelated entries, and do not register both
 copies of `agent-reach`. In a clean host configuration, the native commands are:
 
 ```sh
-claude plugin marketplace add "$HOME/.local/share/agent-reach/adapter/0.0.1/marketplace"
+claude plugin marketplace add "$HOME/.local/share/agent-reach/adapter/0.0.2/marketplace"
 claude plugin install agent-reach@agent-reach-adapter --scope user
-codex plugin marketplace add "$HOME/.local/share/agent-reach/adapter/0.0.1/marketplace"
+codex plugin marketplace add "$HOME/.local/share/agent-reach/adapter/0.0.2/marketplace"
 codex plugin add agent-reach@agent-reach-adapter --json
 ```
 
